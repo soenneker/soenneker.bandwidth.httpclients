@@ -14,6 +14,8 @@ namespace Soenneker.Bandwidth.HttpClients;
 /// <inheritdoc cref="IBandwidthOpenApiHttpClient" />
 public sealed class BandwidthOpenApiHttpClient : IBandwidthOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(BandwidthOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class BandwidthOpenApiHttpClient : IBandwidthOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(BandwidthOpenApiHttpClient), (config: _config, baseUrl: _config["Bandwidth:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Bandwidth:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Bandwidth:ApiKey");
             string authHeaderName = state.config["Bandwidth:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class BandwidthOpenApiHttpClient : IBandwidthOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(BandwidthOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(BandwidthOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }

@@ -14,12 +14,17 @@ namespace Soenneker.Bandwidth.HttpClients;
 /// <inheritdoc cref="IBandwidthOpenApiHttpClient" />
 public sealed class BandwidthOpenApiHttpClient : IBandwidthOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(BandwidthOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(BandwidthOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://api.bandwidth.com/api/v2/";
+    private static readonly Uri _prodBaseAddress = new("https://api.bandwidth.com/api/v2/");
 
     public BandwidthOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class BandwidthOpenApiHttpClient : IBandwidthOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Bandwidth:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Bandwidth:ApiKey");
-            string authHeaderName = state.config["Bandwidth:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Bandwidth:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Bandwidth:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Bandwidth:ApiKey");
+            string authHeaderName = config["Bandwidth:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Bandwidth:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
